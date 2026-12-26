@@ -1,0 +1,5 @@
+/replay
+/replay.exe
+*.exe
+*.out
+traces/*.csv
