@@ -9,15 +9,18 @@ Zero-dependency Go prototype illustrating the 4-state GPU busy/idle classificati
 
 ## Important Caveats
 - Default thresholds in `DefaultThresholds()` are **uncalibrated hypotheses** to tune against real LLM inference and training workloads during LFX benchmarking.
-- `testdata/synthetic_llm_trace.csv` and all unit test inputs are **synthetic fixture values**, not real GPU benchmarks.
+- `testdata/synthetic_llm_trace.csv`, `testdata/synthetic_dcgm_scrape.prom`, and all unit test inputs are **synthetic fixture values**, not real GPU benchmarks.
+- Metric provenance: `DCGM_FI_PROF_GR_ENGINE_ACTIVE` / `DCGM_FI_DEV_DEC_UTIL` come from OpenCost; `DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO` / `DCGM_FI_DEV_DEC_UTIL_RATIO` come from `opencost#4282`; `DCGM_FI_PROF_PIPE_TENSOR_UTIL_RATIO` / `DCGM_FI_PROF_DRAM_UTIL_RATIO` reflect `opencost#4260` 4.10.0 notes and should be confirmed against live `/metrics`.
+- Anti-flap hysteresis (`-debounce N`, default `1`) emits `unknown` immediately and resets any pending transition streak so missing telemetry is never masked as a valid GPU state.
 - AI coding tools were used to help scaffold tests and boilerplate; all code, metric names, and test runs were verified locally.
 
 ## Usage & Verification
 ```bash
 go vet ./...
 go test -v -count=1 ./...
-go run ./cmd/replay -file testdata/synthetic_llm_trace.csv
-go run ./cmd/replay -file testdata/synthetic_llm_trace.csv -format json
+go run ./cmd/replay -file testdata/synthetic_llm_trace.csv -debounce 2
+go run ./cmd/replay -file testdata/synthetic_llm_trace.csv -debounce 2 -format json
+go run ./cmd/replay -file testdata/synthetic_dcgm_scrape.prom
 ```
 
 ## Optional GPU Trace Collector (Colab T4 / Local)

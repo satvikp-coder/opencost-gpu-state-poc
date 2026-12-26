@@ -20,11 +20,14 @@ type rowResult struct {
 }
 
 type summaryReport struct {
-	TotalRows   int                          `json:"totalRows"`
-	Counts      map[classifier.State]int     `json:"counts"`
-	Percentages map[classifier.State]float64 `json:"percentages"`
-	Transitions []string                     `json:"transitions"`
-	Rows        []rowResult                  `json:"rows"`
+	TotalRows            int                          `json:"totalRows"`
+	Counts               map[classifier.State]int     `json:"counts"`
+	Percentages          map[classifier.State]float64 `json:"percentages"`
+	RawTransitions       int                          `json:"rawTransitions"`
+	DebouncedTransitions int                          `json:"debouncedTransitions"`
+	DebounceSamples      int                          `json:"debounceSamples"`
+	Transitions          []string                     `json:"transitions"`
+	Rows                 []rowResult                  `json:"rows"`
 }
 
 func parseOptionalFloat(s string) *float64 {
@@ -39,7 +42,12 @@ func parseOptionalFloat(s string) *float64 {
 	return &v
 }
 
-func replayCSV(r io.Reader, th classifier.Thresholds) (summaryReport, error) {
+func replayCSV(r io.Reader, th classifier.Thresholds, debounce ...int) (summaryReport, error) {
+	minStable := 1
+	if len(debounce) > 0 && debounce[0] > 1 {
+		minStable = debounce[0]
+	}
+	debouncer := classifier.NewDebouncer(minStable)
 	cr := csv.NewReader(r)
 	cr.Comment = '#'
 	cr.FieldsPerRecord = -1
@@ -61,10 +69,12 @@ func replayCSV(r io.Reader, th classifier.Thresholds) (summaryReport, error) {
 	}
 
 	report := summaryReport{
-		Counts:      make(map[classifier.State]int),
-		Percentages: make(map[classifier.State]float64),
+		Counts:          make(map[classifier.State]int),
+		Percentages:     make(map[classifier.State]float64),
+		DebounceSamples: minStable,
 	}
-	var prevState classifier.State
+	var prevRawState classifier.State
+	var prevDebouncedState classifier.State
 	for {
 		rec, err := cr.Read()
 		if err == io.EOF {
@@ -83,18 +93,24 @@ func replayCSV(r io.Reader, th classifier.Thresholds) (summaryReport, error) {
 		}
 		s := classifier.SampleFromMetricMap(raw)
 		res := classifier.Classify(s, th)
+		state := debouncer.Apply(res.State)
 		ts := strings.TrimSpace(get(rec, "timestamp"))
 		report.TotalRows++
-		report.Counts[res.State]++
+		report.Counts[state]++
 		report.Rows = append(report.Rows, rowResult{
 			Timestamp: ts,
-			State:     res.State,
+			State:     state,
 			Reason:    res.Reason,
 		})
-		if prevState != "" && prevState != res.State {
-			report.Transitions = append(report.Transitions, fmt.Sprintf("%s: %s -> %s", ts, prevState, res.State))
+		if prevRawState != "" && prevRawState != res.State {
+			report.RawTransitions++
 		}
-		prevState = res.State
+		if prevDebouncedState != "" && prevDebouncedState != state {
+			report.DebouncedTransitions++
+			report.Transitions = append(report.Transitions, fmt.Sprintf("%s: %s -> %s", ts, prevDebouncedState, state))
+		}
+		prevRawState = res.State
+		prevDebouncedState = state
 	}
 
 	if report.TotalRows > 0 {
@@ -137,10 +153,11 @@ func main() {
 	filePath := flag.String("file", "", "Path to GPU metric trace CSV or Prometheus text file")
 	format := flag.String("format", "text", "Output format: text or json")
 	promMode := flag.Bool("prom", false, "Parse input as Prometheus/OpenMetrics text exposition (auto-enabled for .prom files)")
+	debounce := flag.Int("debounce", 1, "Minimum consecutive samples before switching valid states (CSV mode)")
 	flag.Parse()
 
 	if *filePath == "" {
-		fmt.Fprintln(os.Stderr, "usage: replay -file <path.csv|path.prom> [-prom] [-format text|json]")
+		fmt.Fprintln(os.Stderr, "usage: replay -file <path.csv|path.prom> [-prom] [-debounce N] [-format text|json]")
 		os.Exit(2)
 	}
 	f, err := os.Open(*filePath)
@@ -155,7 +172,7 @@ func main() {
 	if useProm {
 		report, err = replayProm(f, classifier.DefaultThresholds())
 	} else {
-		report, err = replayCSV(f, classifier.DefaultThresholds())
+		report, err = replayCSV(f, classifier.DefaultThresholds(), *debounce)
 	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "replay error: %v\n", err)
@@ -177,6 +194,9 @@ func main() {
 		label = "GPUs"
 	}
 	fmt.Printf("Total %s: %d\n", label, report.TotalRows)
+	if !useProm {
+		fmt.Printf("Transitions: raw=%d, debounced=%d (debounce=%d)\n", report.RawTransitions, report.DebouncedTransitions, report.DebounceSamples)
+	}
 	fmt.Println("State distribution:")
 	for _, st := range []classifier.State{
 		classifier.StateIdle,
