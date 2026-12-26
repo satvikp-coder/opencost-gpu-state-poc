@@ -1,0 +1,41 @@
+# SYNTHETIC FIXTURE DATA — NOT REAL GPU HARDWARE OUTPUT.
+# Demonstrates Prometheus / OpenMetrics text exposition parsing for opencost#4260.
+#
+# Metric name provenance:
+#   - DCGM_FI_PROF_GR_ENGINE_ACTIVE      : verified in OpenCost (prometheus-source & collector-source)
+#   - DCGM_FI_DEV_DEC_UTIL               : verified in OpenCost (collector-source)
+#   - DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO  : dcgm-exporter 4.9.0+ rename (opencost#4282)
+#   - DCGM_FI_DEV_DEC_UTIL_RATIO         : dcgm-exporter 4.9.0+ rename (opencost#4282)
+#   - DCGM_FI_PROF_PIPE_TENSOR_UTIL_RATIO, DCGM_FI_PROF_DRAM_UTIL_RATIO :
+#     modeled from opencost#4260 4.10.0 notes; verify exact live exporter names on target cluster.
+#   - DCGM_FI_DEV_FB_USED / DCGM_FI_DEV_FB_FREE : standard DCGM framebuffer metrics.
+
+# HELP DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO Synthetic graphics engine utilization ratio (0-1).
+# TYPE DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO gauge
+DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{gpu="0",UUID="GPU-SYNTH-IDLE",Hostname="synth-node-1"} 0.01
+DCGM_FI_PROF_PIPE_TENSOR_UTIL_RATIO{gpu="0",UUID="GPU-SYNTH-IDLE",Hostname="synth-node-1"} 0.00
+DCGM_FI_PROF_DRAM_UTIL_RATIO{gpu="0",UUID="GPU-SYNTH-IDLE",Hostname="synth-node-1"} 0.01
+DCGM_FI_DEV_FB_USED{gpu="0",UUID="GPU-SYNTH-IDLE",Hostname="synth-node-1"} 512
+DCGM_FI_DEV_FB_FREE{gpu="0",UUID="GPU-SYNTH-IDLE",Hostname="synth-node-1"} 23488
+
+DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{gpu="1",UUID="GPU-SYNTH-KV",Hostname="synth-node-1"} 0.02
+DCGM_FI_PROF_PIPE_TENSOR_UTIL_RATIO{gpu="1",UUID="GPU-SYNTH-KV",Hostname="synth-node-1"} 0.01
+DCGM_FI_PROF_DRAM_UTIL_RATIO{gpu="1",UUID="GPU-SYNTH-KV",Hostname="synth-node-1"} 0.02
+DCGM_FI_DEV_FB_USED{gpu="1",UUID="GPU-SYNTH-KV",Hostname="synth-node-1"} 18000
+DCGM_FI_DEV_FB_FREE{gpu="1",UUID="GPU-SYNTH-KV",Hostname="synth-node-1"} 6000
+
+DCGM_FI_PROF_GR_ENGINE_ACTIVE{gpu="2",UUID="GPU-SYNTH-MEM",Hostname="synth-node-2"} 0.93
+DCGM_FI_PROF_PIPE_TENSOR_UTIL_RATIO{gpu="2",UUID="GPU-SYNTH-MEM",Hostname="synth-node-2"} 0.01
+DCGM_FI_PROF_DRAM_UTIL_RATIO{gpu="2",UUID="GPU-SYNTH-MEM",Hostname="synth-node-2"} 0.71
+DCGM_FI_DEV_FB_USED{gpu="2",UUID="GPU-SYNTH-MEM",Hostname="synth-node-2"} 19000
+DCGM_FI_DEV_FB_FREE{gpu="2",UUID="GPU-SYNTH-MEM",Hostname="synth-node-2"} 5000
+
+DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{gpu="3",UUID="GPU-SYNTH-COMP",Hostname="synth-node-2"} 0.98
+DCGM_FI_PROF_PIPE_TENSOR_UTIL_RATIO{gpu="3",UUID="GPU-SYNTH-COMP",Hostname="synth-node-2"} 0.64
+DCGM_FI_PROF_DRAM_UTIL_RATIO{gpu="3",UUID="GPU-SYNTH-COMP",Hostname="synth-node-2"} 0.52
+DCGM_FI_DEV_FB_USED{gpu="3",UUID="GPU-SYNTH-COMP",Hostname="synth-node-2"} 21000
+DCGM_FI_DEV_FB_FREE{gpu="3",UUID="GPU-SYNTH-COMP",Hostname="synth-node-2"} 3000
+
+DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{gpu="4",UUID="GPU-SYNTH-GAP",Hostname="synth-node-3"} NaN
+DCGM_FI_DEV_DEC_UTIL_RATIO{gpu="4",UUID="GPU-SYNTH-GAP",Hostname="synth-node-3"} 0.00
+# EOF

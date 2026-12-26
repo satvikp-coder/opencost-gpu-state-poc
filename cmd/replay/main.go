@@ -105,13 +105,42 @@ func replayCSV(r io.Reader, th classifier.Thresholds) (summaryReport, error) {
 	return report, nil
 }
 
+func replayProm(r io.Reader, th classifier.Thresholds) (summaryReport, error) {
+	samples, err := classifier.ParsePromText(r)
+	if err != nil {
+		return summaryReport{}, fmt.Errorf("parse prom text: %w", err)
+	}
+	gpus := classifier.GroupPromSamplesByGPU(samples)
+	report := summaryReport{
+		Counts:      make(map[classifier.State]int),
+		Percentages: make(map[classifier.State]float64),
+	}
+	for _, g := range gpus {
+		res := classifier.Classify(g.Sample(), th)
+		report.TotalRows++
+		report.Counts[res.State]++
+		report.Rows = append(report.Rows, rowResult{
+			Timestamp: g.Key,
+			State:     res.State,
+			Reason:    res.Reason,
+		})
+	}
+	if report.TotalRows > 0 {
+		for st, cnt := range report.Counts {
+			report.Percentages[st] = (float64(cnt) / float64(report.TotalRows)) * 100.0
+		}
+	}
+	return report, nil
+}
+
 func main() {
-	filePath := flag.String("file", "", "Path to GPU metric trace CSV file")
+	filePath := flag.String("file", "", "Path to GPU metric trace CSV or Prometheus text file")
 	format := flag.String("format", "text", "Output format: text or json")
+	promMode := flag.Bool("prom", false, "Parse input as Prometheus/OpenMetrics text exposition (auto-enabled for .prom files)")
 	flag.Parse()
 
 	if *filePath == "" {
-		fmt.Fprintln(os.Stderr, "usage: replay -file <path.csv> [-format text|json]")
+		fmt.Fprintln(os.Stderr, "usage: replay -file <path.csv|path.prom> [-prom] [-format text|json]")
 		os.Exit(2)
 	}
 	f, err := os.Open(*filePath)
@@ -121,7 +150,13 @@ func main() {
 	}
 	defer f.Close()
 
-	report, err := replayCSV(f, classifier.DefaultThresholds())
+	var report summaryReport
+	useProm := *promMode || strings.HasSuffix(strings.ToLower(*filePath), ".prom")
+	if useProm {
+		report, err = replayProm(f, classifier.DefaultThresholds())
+	} else {
+		report, err = replayCSV(f, classifier.DefaultThresholds())
+	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "replay error: %v\n", err)
 		os.Exit(1)
@@ -137,7 +172,11 @@ func main() {
 		return
 	}
 
-	fmt.Printf("Total rows: %d\n", report.TotalRows)
+	label := "rows"
+	if useProm {
+		label = "GPUs"
+	}
+	fmt.Printf("Total %s: %d\n", label, report.TotalRows)
 	fmt.Println("State distribution:")
 	for _, st := range []classifier.State{
 		classifier.StateIdle,
@@ -148,6 +187,12 @@ func main() {
 	} {
 		if cnt := report.Counts[st]; cnt > 0 {
 			fmt.Printf("  %-22s %3d (%.1f%%)\n", st, cnt, report.Percentages[st])
+		}
+	}
+	if useProm && len(report.Rows) > 0 {
+		fmt.Println("Per-GPU:")
+		for _, r := range report.Rows {
+			fmt.Printf("  %-18s %-22s %s\n", r.Timestamp, r.State, r.Reason)
 		}
 	}
 	if len(report.Transitions) > 0 {
