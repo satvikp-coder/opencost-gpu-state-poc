@@ -34,7 +34,8 @@ Verified artifacts from a real Google Colab **Tesla T4** run (`2026-12-26T14:41:
   - `kv_pinned_standby` (24, `6663.5` MiB FP16 buffer): VRAM `6769.0` MiB, `util.gpu` `0.0%`, Power `28.8 / 29.2 / 30.0` W
   - `memory_bound_decode` (28): VRAM `6837.0` MiB, `util.gpu` `74.0 / 84.0 / 88.0%`, Power `57.8 / 67.7 / 72.6` W
   - `compute_bound_prefill` (29): VRAM `6965.0` MiB, `util.gpu` `87.0 / 99.0 / 99.0%`, Power `47.2 / 65.9 / 67.3` W
-  - `idle_after` (19): VRAM `6899.0` MiB, `util.gpu` `0.0%`, Power `32.6 / 33.3 / 37.3` W *(note: local Python refs `buf`/`a`/`b` stayed in scope until function exit, keeping VRAM allocated during `idle_after`)*
+  - `idle_after` (19): VRAM `6899.0` MiB, `util.gpu` `0.0%`, Power `32.6 / 33.3 / 37.3` W *(second pinned-standby window rather than post-free idle: local Python refs `buf`/`a`/`b` stayed in scope until function exit; raw logs kept immutable, scoping fixed in notebook for future re-runs)*
+  - Clock & `util.mem` notes (`nvidia_smi_query.csv`; P-state not logged): `idle_before` SM `300 MHz` / mem `405 MHz` / `util.mem` `0%`; `kv_pinned_standby` SM `585 MHz` / mem `5000 MHz` / `util.mem` `0%`; `memory_bound_decode` SM `1215 MHz` median / mem `5000 MHz` / `util.mem` `94.0%` median / temp `67°C` median; `compute_bound_prefill` SM `495 MHz` median / mem `5000 MHz` / `util.mem` `35.0%` median / temp `77°C` median.
 
 ## Optional GPU Trace Collector (Local / GPU VM)
 ```bash

@@ -45,4 +45,10 @@ func TestReplayCSV_SyntheticAndEdgeCases(t *testing.T) {
 	if len(report.Transitions) != 4 {
 		t.Fatalf("expected 4 transitions, got %v", report.Transitions)
 	}
+	if report.Completeness.GREngine != 4 || report.Completeness.Tensor != 6 || report.Completeness.DRAM != 6 || report.Completeness.FBUsed != 6 || report.Completeness.FBFree != 6 {
+		t.Fatalf("unexpected completeness: %+v", report.Completeness)
+	}
+	if len(report.UnknownReasons) != 1 {
+		t.Fatalf("expected 1 distinct unknown reason, got %+v", report.UnknownReasons)
+	}
 }

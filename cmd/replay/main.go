@@ -19,15 +19,43 @@ type rowResult struct {
 	Reason    string           `json:"reason"`
 }
 
+type metricCompleteness struct {
+	GREngine int `json:"GR_ENGINE"`
+	Tensor   int `json:"TENSOR"`
+	DRAM     int `json:"DRAM"`
+	FBUsed   int `json:"FB_USED"`
+	FBFree   int `json:"FB_FREE"`
+}
+
 type summaryReport struct {
 	TotalRows            int                          `json:"totalRows"`
 	Counts               map[classifier.State]int     `json:"counts"`
 	Percentages          map[classifier.State]float64 `json:"percentages"`
+	Completeness         metricCompleteness           `json:"completeness"`
+	UnknownReasons       map[string]int               `json:"unknownReasons,omitempty"`
 	RawTransitions       int                          `json:"rawTransitions"`
 	DebouncedTransitions int                          `json:"debouncedTransitions"`
 	DebounceSamples      int                          `json:"debounceSamples"`
 	Transitions          []string                     `json:"transitions"`
 	Rows                 []rowResult                  `json:"rows"`
+}
+
+func recordCompleteness(c *metricCompleteness, raw map[string]*float64) {
+	if _, _, ok := classifier.ResolveGREngine(raw); ok {
+		c.GREngine++
+	}
+	if _, ok := classifier.SanitizeFloat(raw[classifier.MetricTensorUtilRatio]); ok {
+		c.Tensor++
+	}
+	if _, ok := classifier.SanitizeFloat(raw[classifier.MetricDRAMUtilRatio]); ok {
+		c.DRAM++
+	}
+	if _, ok := classifier.SanitizeFloat(raw[classifier.MetricFBUsed]); ok {
+		c.FBUsed++
+	}
+	if _, ok := classifier.SanitizeFloat(raw[classifier.MetricFBFree]); ok {
+		c.FBFree++
+	}
 }
 
 func parseOptionalFloat(s string) *float64 {
@@ -71,6 +99,7 @@ func replayCSV(r io.Reader, th classifier.Thresholds, debounce ...int) (summaryR
 	report := summaryReport{
 		Counts:          make(map[classifier.State]int),
 		Percentages:     make(map[classifier.State]float64),
+		UnknownReasons:  make(map[string]int),
 		DebounceSamples: minStable,
 	}
 	var prevRawState classifier.State
@@ -91,9 +120,13 @@ func replayCSV(r io.Reader, th classifier.Thresholds, debounce ...int) (summaryR
 			classifier.MetricFBUsed:               parseOptionalFloat(get(rec, classifier.MetricFBUsed)),
 			classifier.MetricFBFree:               parseOptionalFloat(get(rec, classifier.MetricFBFree)),
 		}
+		recordCompleteness(&report.Completeness, raw)
 		s := classifier.SampleFromMetricMap(raw)
 		res := classifier.Classify(s, th)
 		state := debouncer.Apply(res.State)
+		if state == classifier.StateUnknown {
+			report.UnknownReasons[res.Reason]++
+		}
 		ts := strings.TrimSpace(get(rec, "timestamp"))
 		report.TotalRows++
 		report.Counts[state]++
@@ -128,11 +161,16 @@ func replayProm(r io.Reader, th classifier.Thresholds) (summaryReport, error) {
 	}
 	gpus := classifier.GroupPromSamplesByGPU(samples)
 	report := summaryReport{
-		Counts:      make(map[classifier.State]int),
-		Percentages: make(map[classifier.State]float64),
+		Counts:         make(map[classifier.State]int),
+		Percentages:    make(map[classifier.State]float64),
+		UnknownReasons: make(map[string]int),
 	}
 	for _, g := range gpus {
+		recordCompleteness(&report.Completeness, g.Raw)
 		res := classifier.Classify(g.Sample(), th)
+		if res.State == classifier.StateUnknown {
+			report.UnknownReasons[res.Reason]++
+		}
 		report.TotalRows++
 		report.Counts[res.State]++
 		report.Rows = append(report.Rows, rowResult{
@@ -194,6 +232,12 @@ func main() {
 		label = "GPUs"
 	}
 	fmt.Printf("Total %s: %d\n", label, report.TotalRows)
+	fmt.Printf("Completeness: GR_ENGINE=%d/%d TENSOR=%d/%d DRAM=%d/%d FB_USED=%d/%d FB_FREE=%d/%d\n",
+		report.Completeness.GREngine, report.TotalRows,
+		report.Completeness.Tensor, report.TotalRows,
+		report.Completeness.DRAM, report.TotalRows,
+		report.Completeness.FBUsed, report.TotalRows,
+		report.Completeness.FBFree, report.TotalRows)
 	if !useProm {
 		fmt.Printf("Transitions: raw=%d, debounced=%d (debounce=%d)\n", report.RawTransitions, report.DebouncedTransitions, report.DebounceSamples)
 	}
@@ -207,6 +251,12 @@ func main() {
 	} {
 		if cnt := report.Counts[st]; cnt > 0 {
 			fmt.Printf("  %-22s %3d (%.1f%%)\n", st, cnt, report.Percentages[st])
+		}
+	}
+	if len(report.UnknownReasons) > 0 {
+		fmt.Println("Unknown reasons:")
+		for reason, cnt := range report.UnknownReasons {
+			fmt.Printf("  %3d  %s\n", cnt, reason)
 		}
 	}
 	if useProm && len(report.Rows) > 0 {
