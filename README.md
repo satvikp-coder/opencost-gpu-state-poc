@@ -21,9 +21,22 @@ go test -v -count=1 ./...
 go run ./cmd/replay -file testdata/synthetic_llm_trace.csv -debounce 2
 go run ./cmd/replay -file testdata/synthetic_llm_trace.csv -debounce 2 -format json
 go run ./cmd/replay -file testdata/synthetic_dcgm_scrape.prom
+go run ./cmd/replay -file testdata/colab_t4_probe/t4_trace.csv -debounce 2
 ```
 
-## Optional GPU Trace Collector (Colab T4 / Local)
+## Real Colab T4 Counter-Availability Check
+Verified artifacts from a real Google Colab **Tesla T4** run (`2026-12-26T14:41:59Z`, driver `580.82.07`, `15360 MiB`, compute capability `7.5`, Linux `6.6.159+`, Python `3.13.18`) are stored separately from synthetic fixtures in `testdata/colab_t4_probe/` (captured via `notebooks/opencost_t4_hardware_probe.ipynb`; UUID redacted to `GPU-sha256-9818d9d4da68`):
+- **`dcgmi` availability**: `has_dcgmi: false` (`dcgmi_prof_status: "not_installed"`). `nvidia-smi` and `pynvml` were available.
+- **`t4_trace.csv` completeness (120 rows)**: `DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO`, `DCGM_FI_PROF_PIPE_TENSOR_UTIL_RATIO`, and `DCGM_FI_PROF_DRAM_UTIL_RATIO` are **`0/120` (`0.0%`)**; `DCGM_FI_DEV_FB_USED` and `DCGM_FI_DEV_FB_FREE` are **`120/120` (`100.0%`)**.
+- **Replay proof (`go run ./cmd/replay -file testdata/colab_t4_probe/t4_trace.csv -debounce 2`)**: emits `unknown 120 (100.0%)`, `raw=0, debounced=0` — confirming missing profiling counters never get mislabeled as `idle`.
+- **Per-phase `nvidia-smi` telemetry** (min / median / max from `REPORT.md`):
+  - `idle_before` (20): VRAM `3.0 / 3.0 / 3.0` MiB, `util.gpu` `0.0%`, Power `10.4 / 10.8 / 12.4` W
+  - `kv_pinned_standby` (24, `6663.5` MiB FP16 buffer): VRAM `6769.0` MiB, `util.gpu` `0.0%`, Power `28.8 / 29.2 / 30.0` W
+  - `memory_bound_decode` (28): VRAM `6837.0` MiB, `util.gpu` `74.0 / 84.0 / 88.0%`, Power `57.8 / 67.7 / 72.6` W
+  - `compute_bound_prefill` (29): VRAM `6965.0` MiB, `util.gpu` `87.0 / 99.0 / 99.0%`, Power `47.2 / 65.9 / 67.3` W
+  - `idle_after` (19): VRAM `6899.0` MiB, `util.gpu` `0.0%`, Power `32.6 / 33.3 / 37.3` W *(note: local Python refs `buf`/`a`/`b` stayed in scope until function exit, keeping VRAM allocated during `idle_after`)*
+
+## Optional GPU Trace Collector (Local / GPU VM)
 ```bash
 # Run in a GPU session during an idle -> load -> idle pass (writes blank profiling columns if dcgmi is unavailable):
 python3 scripts/collect_gpu_trace.py -o traces/run.csv -n 60 -i 1.0

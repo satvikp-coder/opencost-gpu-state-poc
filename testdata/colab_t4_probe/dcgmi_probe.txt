@@ -1,0 +1,15 @@
+=== nvidia-smi -L (rc=0) ===
+GPU 0: Tesla T4 (UUID: GPU-sha256-9818d9d4da68)
+
+
+=== nvidia-smi --query-gpu (rc=0) ===
+name, driver_version, memory.total [MiB], compute_cap, clocks.max.sm [MHz], clocks.max.memory [MHz], power.limit [W]
+Tesla T4, 580.82.07, 15360 MiB, 7.5, 1590 MHz, 5001 MHz, 70.00 W
+
+
+=== nvidia-smi dmon (rc=0) ===
+# gpu    pwr  gtemp  mtemp     sm    mem    enc    dec    jpg    ofa   mclk   pclk  pviol  tviol     fb   bar1   ccpm  sbecc  dbecc    pci  rxpci  txpci 
+# Idx      W      C      C      %      %      %      %      %      %    MHz    MHz      %   bool     MB     MB     MB   errs   errs   errs   MB/s   MB/s 
+    0     10     56      -      0      0      0      0      0      0    405    300      0      0      3      3      0      0      0      0      0      0 
+    0     10     56      -      0      0      0      0      0      0    405    300      0      0      3      3      0      0      0      0      0      0
+

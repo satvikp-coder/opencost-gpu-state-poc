@@ -1,0 +1,12 @@
+{
+  "captured_utc": "2026-12-26T14:41:59.383873+00:00",
+  "python": "3.13.18",
+  "os": "Linux 6.6.159+",
+  "dry_run": false,
+  "has_nvidia_smi": true,
+  "has_dcgmi": false,
+  "dcgmi_usable_prof_fields": {},
+  "dcgmi_prof_status": "not_installed",
+  "pynvml_available": true,
+  "gpu_query": "name, driver_version, memory.total [MiB], compute_cap, clocks.max.sm [MHz], clocks.max.memory [MHz], power.limit [W]\nTesla T4, 580.82.07, 15360 MiB, 7.5, 1590 MHz, 5001 MHz, 70.00 W"
+}
