@@ -21,3 +21,5 @@ jobs:
         run: go test -race -count=1 ./...
       - name: Build replay CLI
         run: go build ./cmd/replay
+      - name: Build aliasbench CLI
+        run: go build ./cmd/aliasbench

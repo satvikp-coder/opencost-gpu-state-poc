@@ -14,9 +14,10 @@ import (
 )
 
 type rowResult struct {
-	Timestamp string           `json:"timestamp"`
-	State     classifier.State `json:"state"`
-	Reason    string           `json:"reason"`
+	Timestamp string                   `json:"timestamp"`
+	State     classifier.State         `json:"state"`
+	Reason    string                   `json:"reason"`
+	Decoder   classifier.DecoderStatus `json:"decoder"`
 }
 
 type metricCompleteness struct {
@@ -25,6 +26,7 @@ type metricCompleteness struct {
 	DRAM     int `json:"DRAM"`
 	FBUsed   int `json:"FB_USED"`
 	FBFree   int `json:"FB_FREE"`
+	Decoder  int `json:"DEC"`
 }
 
 type summaryReport struct {
@@ -44,18 +46,31 @@ func recordCompleteness(c *metricCompleteness, raw map[string]*float64) {
 	if _, _, ok := classifier.ResolveGREngine(raw); ok {
 		c.GREngine++
 	}
-	if _, ok := classifier.SanitizeFloat(raw[classifier.MetricTensorUtilRatio]); ok {
+	if _, _, ok := classifier.ResolveTensor(raw); ok {
 		c.Tensor++
 	}
-	if _, ok := classifier.SanitizeFloat(raw[classifier.MetricDRAMUtilRatio]); ok {
+	if _, _, ok := classifier.ResolveDRAM(raw); ok {
 		c.DRAM++
 	}
-	if _, ok := classifier.SanitizeFloat(raw[classifier.MetricFBUsed]); ok {
+	if _, _, ok := firstFinite(raw, classifier.MetricFBUsedBytes, classifier.MetricFBUsed); ok {
 		c.FBUsed++
 	}
-	if _, ok := classifier.SanitizeFloat(raw[classifier.MetricFBFree]); ok {
+	if _, _, ok := firstFinite(raw, classifier.MetricFBFreeBytes, classifier.MetricFBFree); ok {
 		c.FBFree++
 	}
+	if _, _, ok := classifier.ResolveDecoderUtil(raw); ok {
+		c.Decoder++
+	}
+}
+
+// firstFinite reports the first of names that holds a finite value.
+func firstFinite(raw map[string]*float64, names ...string) (float64, string, bool) {
+	for _, n := range names {
+		if v, ok := classifier.SanitizeFloat(raw[n]); ok {
+			return v, n, true
+		}
+	}
+	return 0, "", false
 }
 
 func parseOptionalFloat(s string) *float64 {
@@ -112,13 +127,12 @@ func replayCSV(r io.Reader, th classifier.Thresholds, debounce ...int) (summaryR
 		if err != nil {
 			return summaryReport{}, fmt.Errorf("read row: %w", err)
 		}
-		raw := map[string]*float64{
-			classifier.MetricGREngineUtilRatio:    parseOptionalFloat(get(rec, classifier.MetricGREngineUtilRatio)),
-			classifier.MetricGREngineActiveLegacy: parseOptionalFloat(get(rec, classifier.MetricGREngineActiveLegacy)),
-			classifier.MetricTensorUtilRatio:      parseOptionalFloat(get(rec, classifier.MetricTensorUtilRatio)),
-			classifier.MetricDRAMUtilRatio:        parseOptionalFloat(get(rec, classifier.MetricDRAMUtilRatio)),
-			classifier.MetricFBUsed:               parseOptionalFloat(get(rec, classifier.MetricFBUsed)),
-			classifier.MetricFBFree:               parseOptionalFloat(get(rec, classifier.MetricFBFree)),
+		raw := make(map[string]*float64, len(header))
+		for name, i := range idx {
+			if name == "timestamp" || name == "" || i >= len(rec) {
+				continue
+			}
+			raw[name] = parseOptionalFloat(rec[i])
 		}
 		recordCompleteness(&report.Completeness, raw)
 		s := classifier.SampleFromMetricMap(raw)
@@ -134,6 +148,7 @@ func replayCSV(r io.Reader, th classifier.Thresholds, debounce ...int) (summaryR
 			Timestamp: ts,
 			State:     state,
 			Reason:    res.Reason,
+			Decoder:   res.Decoder,
 		})
 		if prevRawState != "" && prevRawState != res.State {
 			report.RawTransitions++
@@ -177,6 +192,7 @@ func replayProm(r io.Reader, th classifier.Thresholds) (summaryReport, error) {
 			Timestamp: g.Key,
 			State:     res.State,
 			Reason:    res.Reason,
+			Decoder:   res.Decoder,
 		})
 	}
 	if report.TotalRows > 0 {
@@ -232,12 +248,13 @@ func main() {
 		label = "GPUs"
 	}
 	fmt.Printf("Total %s: %d\n", label, report.TotalRows)
-	fmt.Printf("Completeness: GR_ENGINE=%d/%d TENSOR=%d/%d DRAM=%d/%d FB_USED=%d/%d FB_FREE=%d/%d\n",
+	fmt.Printf("Completeness: GR_ENGINE=%d/%d TENSOR=%d/%d DRAM=%d/%d FB_USED=%d/%d FB_FREE=%d/%d DEC=%d/%d\n",
 		report.Completeness.GREngine, report.TotalRows,
 		report.Completeness.Tensor, report.TotalRows,
 		report.Completeness.DRAM, report.TotalRows,
 		report.Completeness.FBUsed, report.TotalRows,
-		report.Completeness.FBFree, report.TotalRows)
+		report.Completeness.FBFree, report.TotalRows,
+		report.Completeness.Decoder, report.TotalRows)
 	if !useProm {
 		fmt.Printf("Transitions: raw=%d, debounced=%d (debounce=%d)\n", report.RawTransitions, report.DebouncedTransitions, report.DebounceSamples)
 	}
@@ -247,6 +264,7 @@ func main() {
 		classifier.StateKVPinnedStandby,
 		classifier.StateMemoryBoundDecode,
 		classifier.StateComputeBound,
+		classifier.StateVideoDecode,
 		classifier.StateUnknown,
 	} {
 		if cnt := report.Counts[st]; cnt > 0 {

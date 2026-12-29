@@ -83,3 +83,22 @@ func TestDebouncer(t *testing.T) {
 		})
 	}
 }
+
+func TestDebouncer_VideoDecode(t *testing.T) {
+	d := NewDebouncer(2)
+	in := []State{StateIdle, StateVideoDecode, StateIdle, StateIdle}
+	want := []State{StateIdle, StateIdle, StateIdle, StateIdle}
+	for i, s := range in {
+		if got := d.Apply(s); got != want[i] {
+			t.Fatalf("step %d: got %s want %s", i, got, want[i])
+		}
+	}
+	d = NewDebouncer(2)
+	in = []State{StateIdle, StateVideoDecode, StateVideoDecode}
+	want = []State{StateIdle, StateIdle, StateVideoDecode}
+	for i, s := range in {
+		if got := d.Apply(s); got != want[i] {
+			t.Fatalf("sustained step %d: got %s want %s", i, got, want[i])
+		}
+	}
+}

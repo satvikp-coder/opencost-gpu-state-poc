@@ -2,6 +2,7 @@ package classifier
 
 import (
 	"math"
+	"strings"
 	"testing"
 )
 
@@ -125,5 +126,88 @@ func TestSampleFromMetricMap_VRAMRatio(t *testing.T) {
 	res := Classify(s, DefaultThresholds())
 	if res.State != StateKVPinnedStandby {
 		t.Fatalf("expected kv_pinned_standby from synthetic VRAM 15000/20000, got %q (%s)", res.State, res.Reason)
+	}
+}
+
+func TestClassify_DecoderSignal(t *testing.T) {
+	th := DefaultThresholds()
+	cases := []struct {
+		name        string
+		sample      Sample
+		want        State
+		wantDecoder DecoderStatus
+	}{
+		{"missing GR + active decoder stays unknown", Sample{DecoderUtil: fptr(0.9)}, StateUnknown, DecoderActive},
+		{"idle + active decoder", Sample{GREngineActive: fptr(0.01), VRAMUsedRatio: fptr(0.1), DecoderUtil: fptr(0.5)}, StateVideoDecode, DecoderActive},
+		{"idle without VRAM + active decoder", Sample{GREngineActive: fptr(0.01), DecoderUtil: fptr(0.5)}, StateVideoDecode, DecoderActive},
+		{"kv_pinned_standby + active decoder", Sample{GREngineActive: fptr(0.01), VRAMUsedRatio: fptr(0.8), DecoderUtil: fptr(0.5)}, StateVideoDecode, DecoderActive},
+		{"unknown compute + active decoder", Sample{GREngineActive: fptr(0.5), DecoderUtil: fptr(0.5)}, StateVideoDecode, DecoderActive},
+		{"compute_bound wins", Sample{GREngineActive: fptr(0.9), TensorActive: fptr(0.5), DecoderUtil: fptr(0.5)}, StateComputeBound, DecoderActive},
+		{"memory_bound_decode wins", Sample{GREngineActive: fptr(0.9), DRAMActive: fptr(0.7), DecoderUtil: fptr(0.5)}, StateMemoryBoundDecode, DecoderActive},
+		{"idle decoder leaves idle", Sample{GREngineActive: fptr(0.01), DecoderUtil: fptr(0.0)}, StateIdle, DecoderIdle},
+		{"decoder just below cutoff", Sample{GREngineActive: fptr(0.01), DecoderUtil: fptr(0.0499)}, StateIdle, DecoderIdle},
+		{"exact cutoff is active", Sample{GREngineActive: fptr(0.01), DecoderUtil: fptr(0.05)}, StateVideoDecode, DecoderActive},
+		{"decoder unknown (nil)", Sample{GREngineActive: fptr(0.01)}, StateIdle, DecoderUnknown},
+		{"decoder unknown (NaN)", Sample{GREngineActive: fptr(0.01), DecoderUtil: fptr(math.NaN())}, StateIdle, DecoderUnknown},
+		{"light decode x8 (GR 0.026, dec 0.076)", Sample{GREngineActive: fptr(0.026), DecoderUtil: fptr(0.076)}, StateVideoDecode, DecoderActive},
+		{"full-speed decode x4 (GR 0.277, DRAM 0.205, tensor 0, dec 0.983)", Sample{GREngineActive: fptr(0.277), DRAMActive: fptr(0.205), TensorActive: fptr(0), DecoderUtil: fptr(0.983)}, StateVideoDecode, DecoderActive},
+		{"LLM prefill with light decoder (GR 0.998, tensor 0.93, dec 0.128)", Sample{GREngineActive: fptr(0.998), TensorActive: fptr(0.93), DecoderUtil: fptr(0.128)}, StateComputeBound, DecoderActive},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			res := Classify(tc.sample, th)
+			if res.State != tc.want || res.Decoder != tc.wantDecoder {
+				t.Fatalf("got state=%s decoder=%s (%s), want state=%s decoder=%s", res.State, res.Decoder, res.Reason, tc.want, tc.wantDecoder)
+			}
+			if tc.wantDecoder != DecoderUnknown && tc.sample.DecoderUtil != nil && res.DecoderUtil != *tc.sample.DecoderUtil {
+				t.Fatalf("DecoderUtil = %v, want %v", res.DecoderUtil, *tc.sample.DecoderUtil)
+			}
+		})
+	}
+
+	res := Classify(Sample{GREngineActive: fptr(0.01), VRAMUsedRatio: fptr(0.8), DecoderUtil: fptr(0.5)}, th)
+	for _, want := range []string{"0.50", "0.05", string(StateKVPinnedStandby)} {
+		if !strings.Contains(res.Reason, want) {
+			t.Fatalf("reason %q should mention %q", res.Reason, want)
+		}
+	}
+}
+
+func TestClassify_DecoderDisabledByZeroThreshold(t *testing.T) {
+	for _, min := range []float64{0, -0.1} {
+		th := DefaultThresholds()
+		th.DecoderActiveMin = min
+		s := Sample{GREngineActive: fptr(0.01), VRAMUsedRatio: fptr(0.1), DecoderUtil: fptr(0.99)}
+		res := Classify(s, th)
+		if res.Decoder != DecoderUnknown || res.State != StateIdle {
+			t.Fatalf("min=%v: got state=%s decoder=%s, want idle/unknown", min, res.State, res.Decoder)
+		}
+	}
+	// A Thresholds literal that predates the new field must not mark every GPU active.
+	old := Thresholds{ActiveGRMin: 0.10, VRAMStandbyMin: 0.40, TensorActiveMin: 0.05, DRAMActiveMin: 0.30}
+	res := Classify(Sample{GREngineActive: fptr(0.0), DecoderUtil: fptr(0.0)}, old)
+	if res.Decoder != DecoderUnknown || res.State != StateIdle {
+		t.Fatalf("legacy literal: got state=%s decoder=%s", res.State, res.Decoder)
+	}
+}
+
+func TestClassify_NoDecoderMatchesV04(t *testing.T) {
+	th := DefaultThresholds()
+	samples := []Sample{
+		{},
+		{GREngineActive: fptr(math.NaN())},
+		{GREngineActive: fptr(0.0)},
+		{GREngineActive: fptr(0.0), VRAMUsedRatio: fptr(0.9)},
+		{GREngineActive: fptr(0.0), VRAMUsedRatio: fptr(0.1)},
+		{GREngineActive: fptr(0.5), TensorActive: fptr(0.2)},
+		{GREngineActive: fptr(0.5), DRAMActive: fptr(0.6)},
+		{GREngineActive: fptr(0.5)},
+	}
+	for i, s := range samples {
+		want := classifyCompute(s, th)
+		got := Classify(s, th)
+		if got.State != want.State || got.Reason != want.Reason || got.Decoder != DecoderUnknown {
+			t.Fatalf("sample %d: got %+v, want compute result %+v with decoder unknown", i, got, want)
+		}
 	}
 }

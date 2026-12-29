@@ -4,15 +4,54 @@ Zero-dependency Go prototype illustrating the 4-state GPU busy/idle classificati
 
 ## Design Links
 - **`opencost#4498`**: Treats `nil` / missing metrics as `unknown` (never `idle`).
-- **`opencost#4282`**: Prefers `dcgm-exporter` 4.9.0+ `DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO` with fallback to legacy `DCGM_FI_PROF_GR_ENGINE_ACTIVE` (also verified `DCGM_FI_DEV_DEC_UTIL_RATIO` / `DCGM_FI_DEV_GPU_UTIL_RATIO`).
+- **`opencost#4282`**: Prefers `dcgm-exporter` 4.9.0+ `DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO` with fallback to legacy `DCGM_FI_PROF_GR_ENGINE_ACTIVE` (decoder: `DCGM_FI_DEV_DEC_UTIL_RATIO` is a 0-1 ratio, unlike the percentage `DCGM_FI_DEV_DEC_UTIL`).
 - **`opencost#4532`**: Treats `NaN`, `+Inf`, and `-Inf` as unavailable (matching `GPUAllocation.SanitizeNaN()`).
 
 ## Important Caveats
 - Default thresholds in `DefaultThresholds()` are **uncalibrated hypotheses** to tune against real LLM inference and training workloads during LFX benchmarking.
-- `testdata/synthetic_llm_trace.csv`, `testdata/synthetic_dcgm_scrape.prom`, and all unit test inputs are **synthetic fixture values**, not real GPU benchmarks.
-- Metric provenance: `DCGM_FI_PROF_GR_ENGINE_ACTIVE` / `DCGM_FI_DEV_DEC_UTIL` come from OpenCost; `DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO` / `DCGM_FI_DEV_DEC_UTIL_RATIO` come from `opencost#4282`; `DCGM_FI_PROF_PIPE_TENSOR_UTIL_RATIO` / `DCGM_FI_PROF_DRAM_UTIL_RATIO` reflect `opencost#4260` 4.10.0 notes and should be confirmed against live `/metrics`.
+- `testdata/synthetic_llm_trace.csv`, `testdata/synthetic_dcgm_scrape.prom`, `testdata/synthetic_decoder_scrape.prom`, and all unit test inputs are **synthetic fixture values**, not real GPU benchmarks.
+- Metric names: see the v0.5 name table below. The v0.1-v0.4 provenance note (tensor/DRAM names "should be confirmed") is superseded by it; names must still be confirmed against the target cluster's live `/metrics`.
 - Anti-flap hysteresis (`-debounce N`, default `1`) emits `unknown` immediately and resets any pending transition streak so missing telemetry is never masked as a valid GPU state.
 - AI coding tools were used to help scaffold tests and boilerplate; all code, metric names, and test runs were verified locally.
+
+## v0.5: NVDEC signal, metric names, sampling controls
+All numbers in this section are either from public recordings cited in the RFC draft or from synthetic generated traces. **No threshold in this repository is calibrated, and no synthetic number is a benchmark of real hardware.**
+
+### Decoder signal and `video_decode`
+- `Sample.DecoderUtil` carries NVDEC utilization as a 0-1 ratio. `Result.Decoder` reports `unknown`, `idle` or `active` beside the four compute states. `Thresholds.DecoderActiveMin` defaults to `0.05` (uncalibrated); a value `<= 0` disables decoder evaluation.
+- With a valid GR engine reading, an active decoder turns `idle`, `kv_pinned_standby` and `unknown` into `video_decode`. `compute_bound` and `memory_bound_decode` win (the `Decoder` field still shows `active`). A missing GR engine reading stays `unknown` even when the decoder is active.
+- **`video_decode` means NVDEC (video decoding hardware). `memory_bound_decode` means LLM token decode.** They are unrelated.
+- The unit of the decoder value comes from the metric **name** only: `DCGM_FI_DEV_DEC_UTIL` is a percentage (divided by 100), `DCGM_FI_DEV_DEC_UTIL_RATIO` is already 0-1. A value cannot tell the two apart (`0.5` is valid in both).
+- The decoder is not part of any usage or cost figure.
+
+### Metric names (checked against dcgm-exporter `etc/default-counters.csv`, tags 4.8.4, 4.9.0, 4.10.0)
+| Signal | <= 4.8.4 | >= 4.9.0 | Read by this PoC |
+|---|---|---|---|
+| GR engine | `DCGM_FI_PROF_GR_ENGINE_ACTIVE` | `DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO` | both |
+| Tensor | `DCGM_FI_PROF_PIPE_TENSOR_ACTIVE` | `DCGM_FI_PROF_TENSOR_UTIL_RATIO` | both, plus `DCGM_FI_PROF_PIPE_TENSOR_UTIL_RATIO` as a last-resort alias (in none of the three files; kept for older fixtures) |
+| DRAM | `DCGM_FI_PROF_DRAM_ACTIVE` | `DCGM_FI_PROF_DRAM_UTIL_RATIO` | both |
+| Framebuffer | `DCGM_FI_DEV_FB_USED` / `_FREE` (MiB) | `DCGM_FI_DEV_FB_USED_BYTES` / `_FREE_BYTES` | both pairs; never one value from each |
+| Decoder | `DCGM_FI_DEV_DEC_UTIL` (%) | `DCGM_FI_DEV_DEC_UTIL_RATIO` (0-1) | both |
+
+v0.4 read only some of these, so on a default 4.10.0 exporter the tensor signal and VRAM were missing. Whether a given cluster exports these names still has to be confirmed against its live `/metrics`.
+
+### Three sampling controls (they solve different problems)
+| Control | Fixes | Does not fix |
+|---|---|---|
+| Completeness (`CheckCoverage`) | Dropouts read as idle | Phase error, churn |
+| Window (`WindowMean`) | Phase error, when the window covers the scrape interval | Dropouts (it averages what is left), churn from real bursts |
+| Hysteresis (`-debounce`) | Short spikes | Phase-locked error (it makes the wrong answer look stable), dropouts |
+
+Order: completeness, then window, then classify, then hysteresis. A quiet state timeline is not evidence of a correct one: hysteresis can stabilise a wrong state. The window and completeness helpers are library functions; `cmd/replay` does not apply them.
+
+### `aliasbench`
+```bash
+go run ./cmd/aliasbench                 # Markdown tables
+go run ./cmd/aliasbench -format json
+```
+Sweeps every scrape offset over two **synthetic** 1 Hz traces (`SyntheticLockedTrace`: 95 for 12 s of every 30 s; `SyntheticDipsTrace`: 5 for 4 s of every 100 s, else 80) for intervals 5, 15 and 30 s, windows 1, 10 and the interval, and debounce N = 1 and 2. Expected values in `aliasing_test.go` came from an independent Python calculation. The 45% cutoff is illustrative. The output is not a measurement of any GPU.
+
+Decode-probe recordings used in the RFC draft are not copied here (that repository has no licence); see the pinned commit `9e77500` of `ADITYASINGH1206/opencost-gpu-decode-probe`.
 
 ## Usage & Verification
 ```bash
@@ -22,6 +61,8 @@ go run ./cmd/replay -file testdata/synthetic_llm_trace.csv -debounce 2
 go run ./cmd/replay -file testdata/synthetic_llm_trace.csv -debounce 2 -format json
 go run ./cmd/replay -file testdata/synthetic_dcgm_scrape.prom
 go run ./cmd/replay -file testdata/colab_t4_probe/t4_trace.csv -debounce 2
+go run ./cmd/replay -file testdata/synthetic_decoder_scrape.prom
+go run ./cmd/aliasbench
 ```
 
 ## Real Colab T4 Counter-Availability Check

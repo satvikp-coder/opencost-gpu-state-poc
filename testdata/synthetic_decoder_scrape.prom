@@ -1,0 +1,21 @@
+# SYNTHETIC FIXTURE DATA - NOT REAL GPU HARDWARE OUTPUT.
+# Exercises the NVDEC (video_decode) signal in both exporter generations.
+#   - GPU-SYNTH-DEC-LEGACY : DCGM_FI_DEV_DEC_UTIL is a percentage (<= 4.8.4 names)
+#   - GPU-SYNTH-DEC-RATIO  : DCGM_FI_DEV_DEC_UTIL_RATIO is a 0-1 ratio (>= 4.9.0 names)
+#   - GPU-SYNTH-DEC-GAP    : GR engine is NaN while the decoder reads active; must stay unknown
+#   - GPU-SYNTH-NODEC      : decoder idle, GR idle, no VRAM: stays idle
+
+DCGM_FI_PROF_GR_ENGINE_ACTIVE{gpu="0",UUID="GPU-SYNTH-DEC-LEGACY",Hostname="synth-node-1"} 0.026
+DCGM_FI_DEV_DEC_UTIL{gpu="0",UUID="GPU-SYNTH-DEC-LEGACY",Hostname="synth-node-1"} 7.6
+
+DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{gpu="1",UUID="GPU-SYNTH-DEC-RATIO",Hostname="synth-node-1"} 0.277
+DCGM_FI_PROF_DRAM_UTIL_RATIO{gpu="1",UUID="GPU-SYNTH-DEC-RATIO",Hostname="synth-node-1"} 0.205
+DCGM_FI_PROF_TENSOR_UTIL_RATIO{gpu="1",UUID="GPU-SYNTH-DEC-RATIO",Hostname="synth-node-1"} 0
+DCGM_FI_DEV_DEC_UTIL_RATIO{gpu="1",UUID="GPU-SYNTH-DEC-RATIO",Hostname="synth-node-1"} 0.983
+
+DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{gpu="2",UUID="GPU-SYNTH-DEC-GAP",Hostname="synth-node-2"} NaN
+DCGM_FI_DEV_DEC_UTIL_RATIO{gpu="2",UUID="GPU-SYNTH-DEC-GAP",Hostname="synth-node-2"} 0.90
+
+DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{gpu="3",UUID="GPU-SYNTH-NODEC",Hostname="synth-node-2"} 0.00
+DCGM_FI_DEV_DEC_UTIL_RATIO{gpu="3",UUID="GPU-SYNTH-NODEC",Hostname="synth-node-2"} 0.00
+# EOF
