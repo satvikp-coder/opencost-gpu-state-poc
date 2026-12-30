@@ -1,0 +1,12 @@
+# SYNTHETIC FIXTURE — source: synthetic_from_ishwar170695_report (#4260#issuecomment-8210052667)
+# NOT raw captured telemetry; NOT a benchmark from this repo's hardware.
+# Anchored on reported L4 warm KV-standby summary (VRAM 34.8%->88.7%, power 36.5 W, GR=0.000).
+# Intermediate rows t1-t4 are illustrative linear interpolations; power_w repeats the single reported figure.
+# TENSOR/DRAM/DEC left blank (unreported). FB_USED/FB_FREE normalized to sum to 1000.
+timestamp,DCGM_FI_PROF_GR_ENGINE_ACTIVE,DCGM_FI_PROF_PIPE_TENSOR_ACTIVE,DCGM_FI_PROF_DRAM_ACTIVE,DCGM_FI_DEV_FB_USED,DCGM_FI_DEV_FB_FREE,DCGM_FI_DEV_DEC_UTIL,power_w,phase,source
+t0,0.000,,,348,652,,36.5,warm_kv_standby,synthetic_from_ishwar170695_report
+t1,0.000,,,456,544,,36.5,warm_kv_standby,synthetic_from_ishwar170695_report
+t2,0.000,,,564,436,,36.5,warm_kv_standby,synthetic_from_ishwar170695_report
+t3,0.000,,,672,328,,36.5,warm_kv_standby,synthetic_from_ishwar170695_report
+t4,0.000,,,780,220,,36.5,warm_kv_standby,synthetic_from_ishwar170695_report
+t5,0.000,,,887,113,,36.5,warm_kv_standby,synthetic_from_ishwar170695_report

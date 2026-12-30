@@ -53,6 +53,20 @@ Sweeps every scrape offset over two **synthetic** 1 Hz traces (`SyntheticLockedT
 
 Decode-probe recordings used in the RFC draft are not copied here (that repository has no licence); see the pinned commit `9e77500` of `ADITYASINGH1206/opencost-gpu-decode-probe`.
 
+## v0.6: Phase-fingerprint synthetic fixtures & known gaps
+Fixtures under `testdata/phase_fingerprints/` (tagged `synthetic_from_ishwar170695_report`) are synthetic reconstructions from externally reported summary figures in `opencost/opencost#4260#issuecomment-8210052667` (host-level `dcgmi`/`pynvml`, no Kubernetes). They are **not** raw captured telemetry traces and **not** our own hardware runs.
+
+| Phase (reported summary) | v0.5 output (`debounce=1` / `2`) | What v0.5 gets right | Known blind spot / gap |
+|---|---|---|---|
+| **H2D weight load** (`GR=0.000`, `pcie_rx~3.80 GB/s`, VRAM `2.0%→31.9%`, `17.6→35.4 W`) | `idle` (`6/6`) | Correctly shows zero GR/SM kernel compute (`0.000`). | **Semantic false `idle`**: v0.5 does not ingest `pcie_rx_bytes`, `power_w`, or `d(VRAM)/dt`, and `31.9% < 0.40` (above `40%`, later rows would flip to `kv_pinned_standby`). |
+| **CUDA graph capture** (~10 s, `GR=0.666`, `SM=0.633`, `TENSOR=0.397`, `73.5 W`, `0` reqs) | `compute_bound` (`10/10`) | Correctly shows active GPU SM/Tensor work (`73.5 W`), not `idle`. | **Billing-semantics ambiguity**: indistinguishable from active LLM prefill/serving without non-DCGM request/token context; `SM_ACTIVE` is also ignored. |
+| **Warm KV standby** (VRAM `34.8%→88.7%`, `36.5 W`, `GR=0.000`) | `N=1`: `idle=1`, `kv_pinned_standby=5` (`t1`); `N=2`: `idle=2`, `kv_pinned_standby=4` (`t2`) | Cleanly transitions to `kv_pinned_standby` once VRAM ≥ `0.40`. | Early ramp (`34.8% < 0.40`) reports `idle`, and elevated standby power (`36.5 W`) is invisible to v0.5. |
+| **Asymmetric NCCL spin-wait** (`2× T4`, `pynvml`, `CAP_SYS_ADMIN` dropped; rank 1: `gpu_util=100%`, `1590 MHz`, `mem_util=0%`, `51.2 W` while rank 0 sleeps `1.5 s`) | `unknown` (`4/4`, `GR_ENGINE=0/4`) | **Honest degradation**: refuses to guess `idle` or `compute_bound` without `DCGM_FI_PROF_*` counters (and stays `unknown` even under a naive `GR=1.00, TENSOR=0, DRAM=0` counterfactual). | Cannot distinguish NCCL spin-wait from missing telemetry (`unknown`) or correlate peer rank 0/rank 1 (`replayCSV` is single-device per file). |
+
+Continuous `ncclAllReduce` with zero math (reported in the same comment at `99% gpu_util`, `4% mem_util`, `54.0/56.5 W`, `1590 MHz`) hits the exact same `unknown` path as the asymmetric spin-wait fixture.
+
+**No classifier logic or diagnostic hint hooks were added in v0.6** (avoiding magic heuristics from `n=1` summary data before raw multi-run 1 Hz traces and `#4260` state-model agreement). Pre-container scheduling (`ImagePullBackOff`, init containers) remains out of scope (`opencost#4615` / `#2960`).
+
 ## Usage & Verification
 ```bash
 go vet ./...
@@ -62,6 +76,10 @@ go run ./cmd/replay -file testdata/synthetic_llm_trace.csv -debounce 2 -format j
 go run ./cmd/replay -file testdata/synthetic_dcgm_scrape.prom
 go run ./cmd/replay -file testdata/colab_t4_probe/t4_trace.csv -debounce 2
 go run ./cmd/replay -file testdata/synthetic_decoder_scrape.prom
+go run ./cmd/replay -file testdata/phase_fingerprints/h2d_weight_load_synthetic.csv -debounce 2
+go run ./cmd/replay -file testdata/phase_fingerprints/cuda_graph_capture_synthetic.csv -debounce 2
+go run ./cmd/replay -file testdata/phase_fingerprints/warm_kv_standby_synthetic.csv -debounce 2
+go run ./cmd/replay -file testdata/phase_fingerprints/nccl_spin_wait_asymmetric_synthetic.csv -debounce 2
 go run ./cmd/aliasbench
 ```
 

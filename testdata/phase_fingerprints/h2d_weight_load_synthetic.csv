@@ -1,0 +1,12 @@
+# SYNTHETIC FIXTURE — source: synthetic_from_ishwar170695_report (#4260#issuecomment-8210052667)
+# NOT raw captured telemetry; NOT a benchmark from this repo's hardware.
+# Anchored on reported L4 vLLM endpoints (GR=0.000, pcie_rx~3.80 GB/s, VRAM 2.0%->31.9%, power 17.6->35.4 W).
+# Intermediate rows t1-t4 are illustrative monotonic interpolations. TENSOR/DRAM/DEC left blank (unreported).
+# FB_USED/FB_FREE are normalized synthetic units summing to 1000 (exact MiB/bytes not reported).
+timestamp,DCGM_FI_PROF_GR_ENGINE_ACTIVE,DCGM_FI_PROF_PIPE_TENSOR_ACTIVE,DCGM_FI_PROF_DRAM_ACTIVE,DCGM_FI_DEV_FB_USED,DCGM_FI_DEV_FB_FREE,DCGM_FI_DEV_DEC_UTIL,pcie_rx_gbps,power_w,phase,source
+t0,0.000,,,20,980,,0.00,17.6,h2d_weight_load,synthetic_from_ishwar170695_report
+t1,0.000,,,80,920,,3.80,26.5,h2d_weight_load,synthetic_from_ishwar170695_report
+t2,0.000,,,140,860,,3.80,31.0,h2d_weight_load,synthetic_from_ishwar170695_report
+t3,0.000,,,200,800,,3.80,33.5,h2d_weight_load,synthetic_from_ishwar170695_report
+t4,0.000,,,260,740,,3.80,34.8,h2d_weight_load,synthetic_from_ishwar170695_report
+t5,0.000,,,319,681,,3.80,35.4,h2d_weight_load,synthetic_from_ishwar170695_report

@@ -1,0 +1,15 @@
+# SYNTHETIC FIXTURE — source: synthetic_from_ishwar170695_report (#4260#issuecomment-8210052667)
+# NOT raw captured telemetry; NOT a benchmark from this repo's hardware.
+# Repeats reported L4 ~10 s summary point (GR=0.666, SM=0.633, TENSOR=0.397, 73.5 W, 0 reqs/tokens); 1 Hz variance not reported.
+# DRAM/FB_USED/FB_FREE/DEC left blank (unreported).
+timestamp,DCGM_FI_PROF_GR_ENGINE_ACTIVE,DCGM_FI_PROF_PIPE_TENSOR_ACTIVE,DCGM_FI_PROF_DRAM_ACTIVE,DCGM_FI_DEV_FB_USED,DCGM_FI_DEV_FB_FREE,DCGM_FI_DEV_DEC_UTIL,sm_active,power_w,requests_in_flight,tokens_out,phase,source
+t0,0.666,0.397,,,,,0.633,73.5,0,0,cuda_graph_capture,synthetic_from_ishwar170695_report
+t1,0.666,0.397,,,,,0.633,73.5,0,0,cuda_graph_capture,synthetic_from_ishwar170695_report
+t2,0.666,0.397,,,,,0.633,73.5,0,0,cuda_graph_capture,synthetic_from_ishwar170695_report
+t3,0.666,0.397,,,,,0.633,73.5,0,0,cuda_graph_capture,synthetic_from_ishwar170695_report
+t4,0.666,0.397,,,,,0.633,73.5,0,0,cuda_graph_capture,synthetic_from_ishwar170695_report
+t5,0.666,0.397,,,,,0.633,73.5,0,0,cuda_graph_capture,synthetic_from_ishwar170695_report
+t6,0.666,0.397,,,,,0.633,73.5,0,0,cuda_graph_capture,synthetic_from_ishwar170695_report
+t7,0.666,0.397,,,,,0.633,73.5,0,0,cuda_graph_capture,synthetic_from_ishwar170695_report
+t8,0.666,0.397,,,,,0.633,73.5,0,0,cuda_graph_capture,synthetic_from_ishwar170695_report
+t9,0.666,0.397,,,,,0.633,73.5,0,0,cuda_graph_capture,synthetic_from_ishwar170695_report

@@ -1,0 +1,10 @@
+# SYNTHETIC FIXTURE — source: synthetic_from_ishwar170695_report (#4260#issuecomment-8210052667)
+# NOT raw captured telemetry; NOT a benchmark from this repo's hardware.
+# Models rank 1 of a 2x Tesla T4 pynvml-only run (CAP_SYS_ADMIN dropped -> NO DCGM_FI_PROF_* counters).
+# Repeats reported stall summary (gpu_util=100.0%, mem_util=0%, SM clock=1590 MHz, 51.2 W) during rank 0's 1.5 s CPU sleep.
+# Single device per file (avoids mixing peers in replayCSV Debouncer); rank 0 exact NVML readings were not quoted.
+timestamp,DCGM_FI_DEV_GPU_UTIL,DCGM_FI_DEV_MEM_COPY_UTIL,DCGM_FI_DEV_SM_CLOCK,DCGM_FI_DEV_POWER_USAGE,peer_note,phase,source
+t0,100.0,0,1590,51.2,rank0_cpu_sleep_1.5s,nccl_spin_wait_asymmetric,synthetic_from_ishwar170695_report
+t1,100.0,0,1590,51.2,rank0_cpu_sleep_1.5s,nccl_spin_wait_asymmetric,synthetic_from_ishwar170695_report
+t2,100.0,0,1590,51.2,rank0_cpu_sleep_1.5s,nccl_spin_wait_asymmetric,synthetic_from_ishwar170695_report
+t3,100.0,0,1590,51.2,rank0_cpu_sleep_1.5s,nccl_spin_wait_asymmetric,synthetic_from_ishwar170695_report
