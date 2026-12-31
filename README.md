@@ -102,3 +102,15 @@ Verified artifacts from a real Google Colab **Tesla T4** run (`2026-12-26T14:41:
 python3 scripts/collect_gpu_trace.py -o traces/run.csv -n 60 -i 1.0
 go run ./cmd/replay -file traces/run.csv
 ```
+
+## v0.7: Unified Replay CLI (`--input`, `--window`, `--compare-baseline`, `--format markdown`, `--strict-input`)
+
+Run directly on either simplified CSV traces (including `synthetic_from_ishwar170695_report`) or Prometheus text exposition (`.prom`):
+
+```bash
+go run ./cmd/replay --input testdata/replay/l4_2xt4_synthetic.csv --window 1 --compare-baseline --strict-input --format markdown
+go run ./cmd/replay --input testdata/replay/l4_2xt4_synthetic.csv --window 10 --compare-baseline --strict-input --format markdown
+go run ./cmd/replay --input testdata/replay/sample_dcgm.prom --compare-baseline --format markdown
+```
+
+See `docs/promql-queries.md` for copy-pasteable PromQL queries matching `dcgm-exporter` `<= 4.8.4`, `>= 4.9.0` (`#4282`), and `#4615`'s collector-only `pod_resources_reserved`. Waiting scheduled pods with no DCGM samples always remain `unknown` (per `#4498`), never `idle`.

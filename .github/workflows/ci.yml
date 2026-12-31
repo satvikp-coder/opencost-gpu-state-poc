@@ -13,6 +13,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+          cache: false
       - name: Check gofmt
         run: test -z "$(gofmt -l .)"
       - name: Run go vet

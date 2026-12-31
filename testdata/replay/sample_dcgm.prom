@@ -1,0 +1,19 @@
+# synthetic_offline_fixture — Prometheus exposition sample for cmd/replay v0.7
+# Covers: active compute (4.9.0+ names), warm KV standby (legacy names),
+# missing GR_ENGINE (must stay unknown), and waiting scheduled pod (#4615, no DCGM rows).
+# HELP DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO Graphics engine active ratio (4.9.0+).
+# TYPE DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO gauge
+DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{gpu="0",UUID="GPU-aaa-compute",modelName="NVIDIA-L4"} 0.85
+DCGM_FI_PROF_TENSOR_UTIL_RATIO{gpu="0",UUID="GPU-aaa-compute",modelName="NVIDIA-L4"} 0.42
+DCGM_FI_PROF_DRAM_UTIL_RATIO{gpu="0",UUID="GPU-aaa-compute",modelName="NVIDIA-L4"} 0.55
+DCGM_FI_DEV_FB_USED_BYTES{gpu="0",UUID="GPU-aaa-compute",modelName="NVIDIA-L4"} 18000000000
+DCGM_FI_DEV_FB_FREE_BYTES{gpu="0",UUID="GPU-aaa-compute",modelName="NVIDIA-L4"} 6000000000
+# Legacy 4.8.x warm KV standby GPU
+DCGM_FI_PROF_GR_ENGINE_ACTIVE{gpu="1",UUID="GPU-bbb-standby",modelName="NVIDIA-L4"} 0.00
+DCGM_FI_DEV_FB_USED{gpu="1",UUID="GPU-bbb-standby",modelName="NVIDIA-L4"} 20000
+DCGM_FI_DEV_FB_FREE{gpu="1",UUID="GPU-bbb-standby",modelName="NVIDIA-L4"} 3000
+# Missing GR_ENGINE series (only FB metrics present) — MUST stay unknown, not idle
+DCGM_FI_DEV_FB_USED{gpu="2",UUID="GPU-ccc-missing-gr",modelName="NVIDIA-T4"} 1024
+DCGM_FI_DEV_FB_FREE{gpu="2",UUID="GPU-ccc-missing-gr",modelName="NVIDIA-T4"} 14000
+# Scheduled pod waiting with zero DCGM profiling metrics (#4615 collector-source boundary)
+pod_resources_reserved{gpu="3",UUID="GPU-ddd-waiting",exported_pod="vllm-pulling-0"} 1

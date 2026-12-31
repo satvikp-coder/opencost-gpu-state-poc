@@ -1,0 +1,15 @@
+# synthetic_from_ishwar170695_report — NOT raw captured telemetry, NOT run on our own GPU
+# Grounded in summary numbers reported by ishwar170695 in opencost/opencost#4260 (2026-12-30)
+timestamp,gpu_id,model,gr_engine_active,sm_active,tensor_active,gpu_util,mem_util,vram_used_pct,power_w,pcie_rx_gbps,scheduled_not_terminated,running_containers,active_requests
+2026-12-30T04:00:00Z,gpu-0-l4,NVIDIA-L4,,,,,,2.0,17.6,0.00,1,0,0
+2026-12-30T04:00:01Z,gpu-0-l4,NVIDIA-L4,0.000,0.000,0.000,0,0,18.0,28.5,3.80,1,1,0
+2026-12-30T04:00:02Z,gpu-0-l4,NVIDIA-L4,0.000,0.000,0.000,0,0,31.9,35.4,3.80,1,1,0
+2026-12-30T04:00:03Z,gpu-0-l4,NVIDIA-L4,0.666,0.633,0.397,67,12,34.8,73.5,0.05,1,1,0
+2026-12-30T04:00:04Z,gpu-0-l4,NVIDIA-L4,0.666,0.633,0.397,67,12,34.8,73.5,0.05,1,1,0
+2026-12-30T04:00:05Z,gpu-0-l4,NVIDIA-L4,0.000,0.000,0.000,0,0,88.7,36.5,0.00,1,1,0
+2026-12-30T04:00:06Z,gpu-0-l4,NVIDIA-L4,0.000,0.000,0.000,0,0,88.7,36.5,0.00,1,1,0
+2026-12-30T04:00:07Z,gpu-0-l4,NVIDIA-L4,0.941,,0.002,94,86,88.7,68.0,0.01,1,1,1
+2026-12-30T04:00:08Z,gpu-0-l4,NVIDIA-L4,0.998,,0.300,99,85,88.7,72.0,0.01,1,1,48
+2026-12-30T04:00:09Z,gpu-0-l4,NVIDIA-L4,0.998,,0.300,99,85,88.7,72.0,0.01,1,1,48
+2026-12-30T04:00:10Z,gpu-1-t4,NVIDIA-T4,,,,100,0,72.8,51.2,0.00,1,1,0
+2026-12-30T04:00:11Z,gpu-1-t4,NVIDIA-T4,,,,100,0,72.8,51.2,0.00,1,1,0

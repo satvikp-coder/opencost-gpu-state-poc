@@ -14,10 +14,13 @@ import (
 )
 
 type rowResult struct {
-	Timestamp string                   `json:"timestamp"`
-	State     classifier.State         `json:"state"`
-	Reason    string                   `json:"reason"`
-	Decoder   classifier.DecoderStatus `json:"decoder"`
+	Timestamp  string                   `json:"timestamp"`
+	State      classifier.State         `json:"state"`
+	Reason     string                   `json:"reason"`
+	Decoder    classifier.DecoderStatus `json:"decoder"`
+	Baseline   string                   `json:"baseline,omitempty"`
+	GPUID      string                   `json:"gpuId,omitempty"`
+	Diagnostic string                   `json:"diagnostic,omitempty"`
 }
 
 type metricCompleteness struct {
@@ -38,8 +41,70 @@ type summaryReport struct {
 	RawTransitions       int                          `json:"rawTransitions"`
 	DebouncedTransitions int                          `json:"debouncedTransitions"`
 	DebounceSamples      int                          `json:"debounceSamples"`
+	WindowSamples        int                          `json:"windowSamples,omitempty"`
+	BaselineCounts       map[string]int               `json:"baselineCounts,omitempty"`
 	Transitions          []string                     `json:"transitions"`
 	Rows                 []rowResult                  `json:"rows"`
+}
+
+// normalizeRowMap maps simplified v0.7 CSV column names (gr_engine_active,
+// tensor_active, vram_used_pct, etc.) into the DCGM metric map understood by
+// classifier.SampleFromMetricMap without inventing missing profiling counters.
+func normalizeRowMap(raw map[string]*float64) {
+	if _, ok := raw[classifier.MetricGREngineActiveLegacy]; !ok {
+		if v, exists := raw["gr_engine_active"]; exists && v != nil {
+			raw[classifier.MetricGREngineActiveLegacy] = v
+		}
+	}
+	if _, ok := raw[classifier.MetricTensorActiveLegacy]; !ok {
+		if v, exists := raw["tensor_active"]; exists && v != nil {
+			raw[classifier.MetricTensorActiveLegacy] = v
+		}
+	}
+	if _, ok := raw[classifier.MetricDRAMActiveLegacy]; !ok {
+		if v, exists := raw["dram_active"]; exists && v != nil {
+			raw[classifier.MetricDRAMActiveLegacy] = v
+		}
+	}
+	if _, ok := raw[classifier.MetricFBUsed]; !ok {
+		if v, exists := classifier.SanitizeFloat(raw["vram_used_pct"]); exists && v >= 0 && v <= 100 {
+			used := v
+			free := 100.0 - v
+			raw[classifier.MetricFBUsed] = &used
+			raw[classifier.MetricFBFree] = &free
+		}
+	}
+}
+
+func baselineClassify(s classifier.Sample, th classifier.Thresholds) string {
+	gr, ok := classifier.SanitizeFloat(s.GREngineActive)
+	if !ok {
+		return "unknown(#4498)"
+	}
+	if gr >= th.ActiveGRMin {
+		return "busy"
+	}
+	return "idle"
+}
+
+func isWaitingPod(raw map[string]*float64) bool {
+	sched, hasSched := classifier.SanitizeFloat(raw["scheduled_not_terminated"])
+	run, hasRun := classifier.SanitizeFloat(raw["running_containers"])
+	return hasSched && sched > 0 && (!hasRun || run == 0)
+}
+
+func isStrictValidHeader(idx map[string]int) bool {
+	keys := []string{
+		classifier.MetricGREngineActiveLegacy,
+		classifier.MetricGREngineUtilRatio,
+		"gr_engine_active",
+	}
+	for _, k := range keys {
+		if _, ok := idx[k]; ok {
+			return true
+		}
+	}
+	return false
 }
 
 func recordCompleteness(c *metricCompleteness, raw map[string]*float64) {
@@ -86,9 +151,30 @@ func parseOptionalFloat(s string) *float64 {
 }
 
 func replayCSV(r io.Reader, th classifier.Thresholds, debounce ...int) (summaryReport, error) {
-	minStable := 1
-	if len(debounce) > 0 && debounce[0] > 1 {
-		minStable = debounce[0]
+	return replayCSVOpts(r, th, replayOptions{Debounce: firstIntOr(debounce, 1), Window: 1})
+}
+
+type replayOptions struct {
+	Debounce        int
+	Window          int
+	CompareBaseline bool
+	StrictInput     bool
+}
+
+func firstIntOr(vals []int, fallback int) int {
+	if len(vals) > 0 && vals[0] > 1 {
+		return vals[0]
+	}
+	return fallback
+}
+
+func replayCSVOpts(r io.Reader, th classifier.Thresholds, opts replayOptions) (summaryReport, error) {
+	minStable := opts.Debounce
+	if minStable < 1 {
+		minStable = 1
+	}
+	if opts.Window > 1 && minStable == 1 {
+		minStable = opts.Window
 	}
 	debouncer := classifier.NewDebouncer(minStable)
 	cr := csv.NewReader(r)
@@ -103,6 +189,9 @@ func replayCSV(r io.Reader, th classifier.Thresholds, debounce ...int) (summaryR
 	for i, h := range header {
 		idx[strings.TrimSpace(h)] = i
 	}
+	if opts.StrictInput && !isStrictValidHeader(idx) {
+		return summaryReport{}, fmt.Errorf("strict-input: missing required GR engine column (DCGM_FI_PROF_GR_ENGINE_ACTIVE, DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO, or gr_engine_active)")
+	}
 	get := func(rec []string, col string) string {
 		i, ok := idx[col]
 		if !ok || i >= len(rec) {
@@ -115,7 +204,9 @@ func replayCSV(r io.Reader, th classifier.Thresholds, debounce ...int) (summaryR
 		Counts:          make(map[classifier.State]int),
 		Percentages:     make(map[classifier.State]float64),
 		UnknownReasons:  make(map[string]int),
+		BaselineCounts:  make(map[string]int),
 		DebounceSamples: minStable,
+		WindowSamples:   opts.Window,
 	}
 	var prevRawState classifier.State
 	var prevDebouncedState classifier.State
@@ -129,15 +220,23 @@ func replayCSV(r io.Reader, th classifier.Thresholds, debounce ...int) (summaryR
 		}
 		raw := make(map[string]*float64, len(header))
 		for name, i := range idx {
-			if name == "timestamp" || name == "" || i >= len(rec) {
+			if name == "timestamp" || name == "gpu_id" || name == "model" || name == "" || i >= len(rec) {
 				continue
 			}
 			raw[name] = parseOptionalFloat(rec[i])
 		}
+		normalizeRowMap(raw)
 		recordCompleteness(&report.Completeness, raw)
 		s := classifier.SampleFromMetricMap(raw)
 		res := classifier.Classify(s, th)
+		diag := ""
+		if res.State == classifier.StateUnknown && isWaitingPod(raw) {
+			res.Reason = "waiting scheduled pod with no DCGM samples (#4615/#4498)"
+			diag = "waiting_pod_no_dcgm"
+		}
 		state := debouncer.Apply(res.State)
+		base := baselineClassify(s, th)
+		report.BaselineCounts[base]++
 		if state == classifier.StateUnknown {
 			report.UnknownReasons[res.Reason]++
 		}
@@ -145,10 +244,13 @@ func replayCSV(r io.Reader, th classifier.Thresholds, debounce ...int) (summaryR
 		report.TotalRows++
 		report.Counts[state]++
 		report.Rows = append(report.Rows, rowResult{
-			Timestamp: ts,
-			State:     state,
-			Reason:    res.Reason,
-			Decoder:   res.Decoder,
+			Timestamp:  ts,
+			GPUID:      strings.TrimSpace(get(rec, "gpu_id")),
+			State:      state,
+			Reason:     res.Reason,
+			Decoder:    res.Decoder,
+			Baseline:   base,
+			Diagnostic: diag,
 		})
 		if prevRawState != "" && prevRawState != res.State {
 			report.RawTransitions++
@@ -179,20 +281,32 @@ func replayProm(r io.Reader, th classifier.Thresholds) (summaryReport, error) {
 		Counts:         make(map[classifier.State]int),
 		Percentages:    make(map[classifier.State]float64),
 		UnknownReasons: make(map[string]int),
+		BaselineCounts: make(map[string]int),
 	}
 	for _, g := range gpus {
 		recordCompleteness(&report.Completeness, g.Raw)
-		res := classifier.Classify(g.Sample(), th)
+		s := g.Sample()
+		res := classifier.Classify(s, th)
+		diag := ""
 		if res.State == classifier.StateUnknown {
+			if v, ok := classifier.SanitizeFloat(g.Raw["pod_resources_reserved"]); ok && v > 0 {
+				res.Reason = "waiting scheduled pod with no DCGM samples (#4615/#4498)"
+				diag = "waiting_pod_no_dcgm"
+			}
 			report.UnknownReasons[res.Reason]++
 		}
+		base := baselineClassify(s, th)
+		report.BaselineCounts[base]++
 		report.TotalRows++
 		report.Counts[res.State]++
 		report.Rows = append(report.Rows, rowResult{
-			Timestamp: g.Key,
-			State:     res.State,
-			Reason:    res.Reason,
-			Decoder:   res.Decoder,
+			Timestamp:  g.Key,
+			GPUID:      g.Key,
+			State:      res.State,
+			Reason:     res.Reason,
+			Decoder:    res.Decoder,
+			Baseline:   base,
+			Diagnostic: diag,
 		})
 	}
 	if report.TotalRows > 0 {
@@ -205,28 +319,41 @@ func replayProm(r io.Reader, th classifier.Thresholds) (summaryReport, error) {
 
 func main() {
 	filePath := flag.String("file", "", "Path to GPU metric trace CSV or Prometheus text file")
-	format := flag.String("format", "text", "Output format: text or json")
+	inputPath := flag.String("input", "", "Alias for -file (path to .csv or .prom input)")
+	format := flag.String("format", "text", "Output format: text, markdown, or json")
 	promMode := flag.Bool("prom", false, "Parse input as Prometheus/OpenMetrics text exposition (auto-enabled for .prom files)")
 	debounce := flag.Int("debounce", 1, "Minimum consecutive samples before switching valid states (CSV mode)")
+	window := flag.Int("window", 1, "Window/debounce size for CSV replay (e.g. 1 or 10)")
+	compareBaseline := flag.Bool("compare-baseline", false, "Print baseline busy/idle vs 4-state comparison summary")
+	strictInput := flag.Bool("strict-input", false, "Fail on CSV inputs missing required GR engine column")
 	flag.Parse()
 
-	if *filePath == "" {
-		fmt.Fprintln(os.Stderr, "usage: replay -file <path.csv|path.prom> [-prom] [-debounce N] [-format text|json]")
+	path := *filePath
+	if path == "" {
+		path = *inputPath
+	}
+	if path == "" {
+		fmt.Fprintln(os.Stderr, "usage: replay --input <path.csv|path.prom> [-prom] [-debounce N] [--window 1|10] [--compare-baseline] [--strict-input] [--format text|markdown|json]")
 		os.Exit(2)
 	}
-	f, err := os.Open(*filePath)
+	f, err := os.Open(path)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "open %s: %v\n", *filePath, err)
+		fmt.Fprintf(os.Stderr, "open %s: %v\n", path, err)
 		os.Exit(1)
 	}
 	defer f.Close()
 
 	var report summaryReport
-	useProm := *promMode || strings.HasSuffix(strings.ToLower(*filePath), ".prom")
+	useProm := *promMode || strings.HasSuffix(strings.ToLower(path), ".prom")
 	if useProm {
 		report, err = replayProm(f, classifier.DefaultThresholds())
 	} else {
-		report, err = replayCSV(f, classifier.DefaultThresholds(), *debounce)
+		report, err = replayCSVOpts(f, classifier.DefaultThresholds(), replayOptions{
+			Debounce:        *debounce,
+			Window:          *window,
+			CompareBaseline: *compareBaseline,
+			StrictInput:     *strictInput,
+		})
 	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "replay error: %v\n", err)
@@ -239,6 +366,28 @@ func main() {
 		if err := enc.Encode(report); err != nil {
 			fmt.Fprintf(os.Stderr, "encode json: %v\n", err)
 			os.Exit(1)
+		}
+		return
+	}
+
+	if *format == "markdown" {
+		fmt.Printf("| Timestamp / GPU | State (v0.7) | Baseline (`GR>=0.10`) | Reason |\n")
+		fmt.Printf("| :--- | :--- | :--- | :--- |\n")
+		for _, r := range report.Rows {
+			id := r.Timestamp
+			if !useProm && r.GPUID != "" {
+				id = fmt.Sprintf("%s (`%s`)", r.Timestamp, r.GPUID)
+			}
+			fmt.Printf("| %s | `%s` | `%s` | %s |\n", id, r.State, r.Baseline, r.Reason)
+		}
+		if *compareBaseline {
+			fmt.Printf("\n**Baseline counts:** ")
+			for _, k := range []string{"busy", "idle", "unknown(#4498)"} {
+				if c := report.BaselineCounts[k]; c > 0 {
+					fmt.Printf("`%s=%d` ", k, c)
+				}
+			}
+			fmt.Println()
 		}
 		return
 	}
